@@ -168,7 +168,7 @@ const PowerPlantOverview: React.FC<PowerPlantOverviewProps> = ({ powerPlants, tu
     ];
 
     const visibleSources = orderedSources.filter(source => {
-        if (difficulty === DifficultyLevel.Easy && (source === EnergySource.EolicaMarina || source === EnergySource.Termosolar)) {
+        if (difficulty === DifficultyLevel.Easy && !gameState.customRules?.allowAdvancedTech && (source === EnergySource.EolicaMarina || source === EnergySource.Termosolar)) {
             return false;
         }
         return true;
@@ -203,7 +203,7 @@ const PowerPlantOverview: React.FC<PowerPlantOverviewProps> = ({ powerPlants, tu
 
                     const isLocked = constructionBan && constructionBan.duration === 'permanent';
                     const finalCost = costModifier ? config.cost * costModifier.multiplier : config.cost;
-                    const isHardMode = difficulty === DifficultyLevel.Hard;
+                    const isHardMode = gameState.customRules ? gameState.customRules.allowPlantSizeChoice : (difficulty === DifficultyLevel.Hard || difficulty === DifficultyLevel.Medium);
 
                     const totalActualGeneration = plants
                         .filter(p => p.operationalTurn <= turn && p.isActive && !p.isForcedOffline && !p.isDecommissioned)

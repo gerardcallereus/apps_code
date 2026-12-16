@@ -8,6 +8,10 @@ interface StartScreenProps {
     onStartGame: (playerName: string, difficulty: DifficultyLevel) => void;
     onThemeChange: (difficulty: DifficultyLevel) => void;
     onShowGuide: () => void;
+    onOpenTeacherSetup: () => void;
+    onJoinClassroom: (playerName: string, roomCode: string) => void;
+    classroomJoinError?: string | null;
+    isJoiningClassroom?: boolean;
 }
 
 const InstructionCard = ({ icon, title, description }: { icon: React.ReactNode, title: string, description: string }) => (
@@ -18,10 +22,20 @@ const InstructionCard = ({ icon, title, description }: { icon: React.ReactNode, 
     </div>
 );
 
-const StartScreen: React.FC<StartScreenProps> = ({ onStartGame, onThemeChange, onShowGuide }) => {
+const StartScreen: React.FC<StartScreenProps> = ({
+    onStartGame,
+    onThemeChange,
+    onShowGuide,
+    onOpenTeacherSetup,
+    onJoinClassroom,
+    classroomJoinError,
+    isJoiningClassroom,
+}) => {
     const [playerName, setPlayerName] = useState('');
     const [difficulty, setDifficulty] = useState<DifficultyLevel>(DifficultyLevel.Medium);
     const [isFullscreen, setIsFullscreen] = useState(false);
+    const [showJoinClassroom, setShowJoinClassroom] = useState(false);
+    const [roomCodeInput, setRoomCodeInput] = useState('');
 
     useEffect(() => {
         const handleFullscreenChange = () => {
@@ -141,6 +155,54 @@ const StartScreen: React.FC<StartScreenProps> = ({ onStartGame, onThemeChange, o
                         >
                             Començar Mandat
                         </button>
+                    </div>
+
+                    {/* Mode Aula (Professor i Alumnes) */}
+                    <div className="mt-6 pt-5 border-t border-slate-200 max-w-2xl mx-auto">
+                        <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
+                            <button
+                                type="button"
+                                onClick={() => setShowJoinClassroom(prev => !prev)}
+                                className="w-full sm:w-auto px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold rounded-lg shadow-sm transition-colors"
+                            >
+                                🎓 Unir-se a una Aula (Alumne)
+                            </button>
+                            <button
+                                type="button"
+                                onClick={onOpenTeacherSetup}
+                                className="w-full sm:w-auto px-5 py-2.5 bg-slate-800 hover:bg-slate-900 text-white text-sm font-bold rounded-lg shadow-sm transition-colors"
+                            >
+                                🧑‍🏫 Crear Sala d'Aula (Professor)
+                            </button>
+                        </div>
+
+                        {showJoinClassroom && (
+                            <div className="mt-4 p-4 bg-indigo-50 border border-indigo-200 rounded-lg text-left space-y-3">
+                                <p className="text-xs text-indigo-900 font-semibold">
+                                    Introdueix el teu nom a dalt i el codi de sala que t'ha donat el professorat per jugar amb la mateixa llavor i paràmetres:
+                                </p>
+                                <div className="flex flex-col sm:flex-row gap-2">
+                                    <input
+                                        type="text"
+                                        value={roomCodeInput}
+                                        onChange={(e) => setRoomCodeInput(e.target.value.toUpperCase())}
+                                        placeholder="Codi d'aula (ex: CAT-4821)"
+                                        className="flex-grow px-3 py-2 bg-white border border-indigo-300 rounded-lg font-mono text-sm uppercase focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                                    />
+                                    <button
+                                        type="button"
+                                        disabled={!playerName.trim() || !roomCodeInput.trim() || isJoiningClassroom}
+                                        onClick={() => onJoinClassroom(playerName.trim(), roomCodeInput.trim().toUpperCase())}
+                                        className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-400 text-white text-sm font-bold rounded-lg transition-colors whitespace-nowrap"
+                                    >
+                                        {isJoiningClassroom ? 'Connectant...' : 'Connectar i Jugar →'}
+                                    </button>
+                                </div>
+                                {classroomJoinError && (
+                                    <p className="text-xs text-rose-600 font-semibold">⚠️ {classroomJoinError}</p>
+                                )}
+                            </div>
+                        )}
                     </div>
                 </div>
 

@@ -1,7 +1,12 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { GameState, PowerPlant, GameEvent, EnergySource, Decision, GameStatus, Quarter, CostModifier, ConstructionBan, NewsArticle, DifficultyLevel, MajorDecisionRecord, TurnEventFinancial, ApprovalModifier, PolicyId, ActivePolicy, PowerPlantConfig, TurnNotification, ApprovalRatings, ClimateEvent } from './types';
+import { GameState, PowerPlant, GameEvent, EnergySource, Decision, GameStatus, Quarter, CostModifier, ConstructionBan, NewsArticle, DifficultyLevel, MajorDecisionRecord, TurnEventFinancial, ApprovalModifier, PolicyId, ActivePolicy, PowerPlantConfig, TurnNotification, ApprovalRatings, ClimateEvent, ClassroomConfig, StudentProgressUpdate, StudentDecisionLog } from './types';
 // FIX: CONSTRUCTION_TRIGGERED_EVENTS was missing from constants file, it has been added.
 import { INITIAL_GAME_STATE, POWER_PLANT_CONFIG, GAME_EVENTS, QUARTERS, CAPACITY_FACTORS, CO2_WARNING_THRESHOLD, CO2_SANCTION_THRESHOLD, EU_WARNING_EVENT, EU_SANCTION_EVENT, PLANT_CONSTRUCTION_PROS_CONS, NEWS_ITEMS, REACTIVE_NEWS_TEMPLATES, APPROVAL_LOSS_THRESHOLD, CONSTRUCTION_TRIGGERED_EVENTS, CO2_PROTEST_THRESHOLD, CLIMATE_PROTEST_EVENT, AIRPORT_EXPANSION_EVENT, CONDITIONAL_NEWS_TEMPLATES, CO2_REDUCTION_SUCCESS_EVENT, BASE_MARKET_PRICE_PER_MW, ALL_POLICIES, AGENT_CONFIG, REACTIVE_APPROVAL_THRESHOLD, BUSINESS_CRISIS_EVENT, ENVIRONMENTALIST_CRISIS_EVENT, POLITICAL_CRISIS_EVENT, CITIZEN_CRISIS_EVENT, SEASONAL_CLIMATE_EVENTS, DISPATCHABLE_PLANTS, THEME_CONFIGS } from './constants';
+import { LEGISLATIVE_OBJECTIVES, getObjectiveById } from './objectives';
+import { createSeededRng } from './utils/seededRandom';
+import { createTeacherRoom, connectToClassroom, TeacherRoomController, StudentConnectionController } from './services/classroomService';
+import TeacherSetupScreen from './components/TeacherSetupScreen';
+import TeacherDashboardScreen from './components/TeacherDashboardScreen';
 import Header from './components/Header';
 import Dashboard from './components/Dashboard';
 import PoliciesOverview from './components/PoliciesOverview';
@@ -35,7 +40,7 @@ interface LogEntry {
     id: string;
 }
 
-type View = 'startScreen' | 'mandateStart' | 'playing' | 'summary' | 'guideScreen' | 'eventScreen' | 'confirmationScreen' | 'referendumResult' | 'constructionChoiceScreen';
+type View = 'startScreen' | 'mandateStart' | 'playing' | 'summary' | 'guideScreen' | 'eventScreen' | 'confirmationScreen' | 'referendumResult' | 'constructionChoiceScreen' | 'teacherSetup' | 'teacherDashboard';
 type ActiveGameView = 'dashboard' | 'policies' | 'powerPlants' | 'history';
 
 const getQuarterlyProductionMultipliers = (quarter: Quarter, hydroModifier: number, climateEvent: ClimateEvent | null): Record<EnergySource, number> => {
@@ -250,6 +255,72 @@ const App = () => {
     const [turnNotifications, setTurnNotifications] = useState<TurnNotification[]>([]);
     
     const hasTriggeredEventForTurn = useRef(false);
+    const rngRef = useRef<() => number>(Math.random);
+
+    // Classroom Mode (Teacher & Student)
+    const [teacherConfig, setTeacherConfig] = useState<ClassroomConfig | null>(null);
+    const [teacherStudents, setTeacherStudents] = useState<Record<string, StudentProgressUpdate>>({});
+    const [teacherRoomReady, setTeacherRoomReady] = useState(false);
+    const [teacherRoomError, setTeacherRoomError] = useState<string | null>(null);
+    const teacherRoomRef = useRef<TeacherRoomController | null>(null);
+
+    const studentIdRef = useRef<string>(`stu-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`);
+    const studentConnRef = useRef<StudentConnectionController | null>(null);
+    const studentDecisionsRef = useRef<StudentDecisionLog[]>([]);
+    const [classroomJoinError, setClassroomJoinError] = useState<string | null>(null);
+    const [isJoiningClassroom, setIsJoiningClassroom] = useState(false);
+    const [isClassroomConnected, setIsClassroomConnected] = useState(false);
+
+    const syncStudentProgress = useCallback((
+        gs: GameState,
+        currentTurn: number,
+        historyList: GameState[],
+        lastActionSummary: string,
+        decisionType?: StudentDecisionLog['type'],
+        scoreOverride?: number
+    ) => {
+        if (!studentConnRef.current || !gs.classroomCode) return;
+
+        if (decisionType) {
+            studentDecisionsRef.current = [
+                ...studentDecisionsRef.current,
+                { turn: currentTurn, type: decisionType, summary: lastActionSummary, timestamp: Date.now() },
+            ].slice(-60);
+        }
+
+        const initial = historyList[0] || gs;
+        const obj = getObjectiveById(gs.activeObjectiveId);
+        const objEval = obj ? obj.evaluate(initial, gs, historyList) : null;
+        const newPlantsCount = gs.powerPlants.filter(
+            p => p.constructionStartTurn !== -1 && !p.isDecommissioned && !initial.powerPlants.some(ip => ip.id === p.id)
+        ).length;
+        const activePoliciesCount = gs.policies.filter(p => p.status === 'active').length;
+
+        studentConnRef.current.sendProgress({
+            studentId: studentIdRef.current,
+            playerName: gs.playerName,
+            turn: currentTurn,
+            maxTurns: gs.maxTurns || 16,
+            gameStatus: gs.gameStatus,
+            budget: gs.budget,
+            overallApproval: gs.overallApproval,
+            approvalRatings: gs.approvalRatings,
+            totalProduction: gs.totalProduction,
+            totalDemand: gs.totalDemand,
+            energyDeficit: gs.energyDeficit,
+            co2Emissions: gs.co2Emissions,
+            activeObjectiveId: gs.activeObjectiveId,
+            objectiveTitle: obj?.title,
+            objectiveCompleted: objEval?.completed,
+            objectiveProgress: objEval?.progressText,
+            activePoliciesCount,
+            newPlantsCount,
+            finalScore: scoreOverride,
+            lastActionSummary,
+            decisionsHistory: studentDecisionsRef.current,
+            updatedAt: Date.now(),
+        });
+    }, []);
 
     const handleShowGuide = () => {
         setViewBeforeGuide(view);
@@ -365,12 +436,21 @@ const App = () => {
         }, 0);
         score += Math.min(1.0, policyScore * 0.5);
 
+        // 7. Legislative Objective Bonus
+        const activeObjective = getObjectiveById(finalState.activeObjectiveId);
+        if (activeObjective) {
+            const objResult = activeObjective.evaluate(initialState, finalState, history);
+            if (objResult.completed) {
+                score += activeObjective.bonusScore;
+            }
+        }
+
         return parseFloat(Math.min(10.0, score).toFixed(1));
     }, []);
 
     const selectRandomClimateEvent = (quarter: Quarter): ClimateEvent => {
         const possibleEvents = SEASONAL_CLIMATE_EVENTS[quarter];
-        return possibleEvents[Math.floor(Math.random() * possibleEvents.length)];
+        return possibleEvents[Math.floor(rngRef.current() * possibleEvents.length)];
     };
 
     const advanceTurn = useCallback(() => {
@@ -486,7 +566,7 @@ const App = () => {
                 const policyInfo = ALL_POLICIES.find(pol => pol.id === p.policyId);
                 if (policyInfo) {
                     const successChance = Math.min(95, Math.max(10, policyInfo.baseSuccessChance + (nextTurnState.overallApproval - 55) * 0.5));
-                    const isSuccess = Math.random() * 100 < successChance;
+                    const isSuccess = rngRef.current() * 100 < successChance;
 
                     if (isSuccess) {
                         const preEffectState = { ...nextTurnState };
@@ -538,7 +618,7 @@ const App = () => {
         const constructionDemand = nextTurnState.constructionDemandModifiers.reduce((acc, d) => acc + d.demand, 0);
         nextTurnState.totalDemand = (nextTurnState.baseDemand * demandModifier * temporaryDemandMultiplier) + constructionDemand;
         
-        let marketPriceFluctuation = (Math.random() - 0.45) * 0.1;
+        let marketPriceFluctuation = (rngRef.current() - 0.45) * 0.1;
         if (nextQuarter === Quarter.Q2 || nextQuarter === Quarter.Q4) marketPriceFluctuation += 0.02;
         else marketPriceFluctuation -= 0.01;
         nextTurnState.marketPricePerMW = Math.max(0.05, nextTurnState.marketPricePerMW + marketPriceFluctuation);
@@ -588,12 +668,15 @@ const App = () => {
         setTurnNotifications(newTurnNotifications);
         const newHistory = [...gameHistory, nextGameState];
 
+        const maxTurns = nextGameState.maxTurns || 16;
+
         if (nextGameState.gameStatus === GameStatus.Lost) {
             setGameHistory(newHistory);
             const score = calculateFinalScore(gameHistory[0] || INITIAL_GAME_STATE, nextGameState, newHistory, GameStatus.Lost);
             setFinalScore(score);
+            syncStudentProgress(nextGameState, nextTurn, newHistory, `Mandat perdut al T${nextTurn}`, 'turn', score);
             setView('summary');
-        } else if (nextTurn >= 16) {
+        } else if (nextTurn >= maxTurns) {
             const finalStateForSummary = { ...nextGameState };
             const status = finalStateForSummary.co2Emissions > CO2_WARNING_THRESHOLD ? GameStatus.Lost : GameStatus.Won;
             if (status === GameStatus.Lost) addLog("FRACÀS CLIMÀTIC: Mandat completat, però amb emissions massa altes.");
@@ -605,10 +688,12 @@ const App = () => {
             setGameHistory(finalHistory);
             const score = calculateFinalScore(gameHistory[0] || INITIAL_GAME_STATE, finalStateForSummary, finalHistory, status);
             setFinalScore(score);
+            syncStudentProgress(finalStateForSummary, nextTurn, finalHistory, `Mandat completat (${status === GameStatus.Won ? 'Guanyat' : 'Perdut'})`, 'turn', score);
             setView('summary');
         } else {
             setGameHistory(newHistory);
             setTurn(nextTurn);
+            syncStudentProgress(nextGameState, nextTurn, newHistory, `Avançat al trimestre ${nextTurn + 1}`, 'turn');
             hasTriggeredEventForTurn.current = false;
         }
         setIsAdvancingTurn(false);
@@ -688,7 +773,7 @@ const App = () => {
                                 for (const reaction of reactionConfig) {
                                     if (!gs.triggeredEventTitles.includes(reaction.event.title)) {
                                         const perTurnChance = reaction.chance / 8; 
-                                        if (Math.random() < perTurnChance) {
+                                        if (rngRef.current() < perTurnChance) {
                                             potentialReactions.push(reaction.event);
                                         }
                                     }
@@ -697,7 +782,7 @@ const App = () => {
                         }
 
                         if (potentialReactions.length > 0) {
-                            eventToTrigger = potentialReactions[Math.floor(Math.random() * potentialReactions.length)];
+                            eventToTrigger = potentialReactions[Math.floor(rngRef.current() * potentialReactions.length)];
                             addLog(`Reacció a construcció: ${eventToTrigger.title}`);
                         }
                     }
@@ -705,8 +790,9 @@ const App = () => {
                     const breakdownCount = gs.triggeredEventTitles.filter(t => t.startsWith('Avaria Inesperada a ')).length;
                     const hadRecentBreakdown = gs.triggeredEventTitles.slice(-3).some(t => t.startsWith('Avaria Inesperada a '));
                     const maxBreakdowns = gs.nuclearMaintenanceRisk ? 4 : 2;
-                    const breakdownChance = gs.nuclearMaintenanceRisk ? 0.25 : 0.08;
-                    if (!eventToTrigger && !hadRecentBreakdown && breakdownCount < maxBreakdowns && Math.random() < breakdownChance) {
+                    const baseBreakdownChance = gs.customRules?.breakdownChance ?? 0.08;
+                    const breakdownChance = gs.nuclearMaintenanceRisk ? Math.max(0.25, baseBreakdownChance * 2.5) : baseBreakdownChance;
+                    if (!eventToTrigger && !hadRecentBreakdown && breakdownCount < maxBreakdowns && rngRef.current() < breakdownChance) {
                         const eligiblePlants = gs.powerPlants.filter(
                             p => p.operationalTurn <= currentTurn &&
                                  p.isActive &&
@@ -715,7 +801,7 @@ const App = () => {
                                  (p.type === EnergySource.Fossil || p.type === EnergySource.Hydro || p.type === EnergySource.Biofuel || (p.type === EnergySource.Nuclear && gs.nuclearMaintenanceRisk))
                         );
                         if (eligiblePlants.length > 0) {
-                            const brokenPlant = eligiblePlants[Math.floor(Math.random() * eligiblePlants.length)];
+                            const brokenPlant = eligiblePlants[Math.floor(rngRef.current() * eligiblePlants.length)];
                             const breakdownEvent: GameEvent = {
                                 title: `Avaria Inesperada a ${brokenPlant.name}`,
                                 description: (difficulty) => `S'ha detectat una avaria greu a la central ${brokenPlant.name} (${brokenPlant.type}). Ha de quedar fora de servei durant un trimestre per a reparacions urgents. Això causarà una pèrdua immediata de ${brokenPlant.capacity} MW de producció.`,
@@ -744,7 +830,7 @@ const App = () => {
                         }
         
                         if (availableEvents.length > 0) {
-                            eventToTrigger = availableEvents[Math.floor(Math.random() * availableEvents.length)];
+                            eventToTrigger = availableEvents[Math.floor(rngRef.current() * availableEvents.length)];
                             addLog(`Esdeveniment aleatori: ${eventToTrigger.title}`);
                         } else {
                             addLog("ALERTA: No s'ha trobat cap esdeveniment aplicable. S'activa un esdeveniment genèric.");
@@ -794,32 +880,53 @@ const App = () => {
         }
     }, [gameStatus, turn, gameState, scheduledEvent, stableTriggerEvent, view]);
     
-    const handleStartGame = (playerName: string, difficulty: DifficultyLevel) => {
+    const handleStartGame = (playerName: string, difficulty: DifficultyLevel, classroomConfig?: ClassroomConfig) => {
         const finalPlayerName = playerName.trim() === '' ? 'Anònim' : playerName;
+
+        if (classroomConfig?.seed) {
+            rngRef.current = createSeededRng(classroomConfig.seed);
+        } else {
+            rngRef.current = Math.random;
+        }
         
         let initialBudget = INITIAL_GAME_STATE.budget;
         let initialApproval = INITIAL_GAME_STATE.overallApproval;
         let penaltyMultiplier = INITIAL_GAME_STATE.penaltyMultiplier;
         let baseDemand = INITIAL_GAME_STATE.baseDemand;
+        let taxRevenuePerTurn = INITIAL_GAME_STATE.taxRevenuePerTurn;
         let constructionBans = INITIAL_GAME_STATE.constructionBans;
+        let maxTurns = 16;
 
         const startDate = new Date();
         const startYear = startDate.getFullYear();
         const startQuarterIndex = Math.floor(startDate.getMonth() / 3);
         const startQuarter = QUARTERS[startQuarterIndex];
 
-        switch (difficulty) {
-            case DifficultyLevel.Easy:
-                initialBudget *= 1.25;
-                initialApproval = 75;
-                penaltyMultiplier = 0.7;
-                break;
-            case DifficultyLevel.Hard:
-                initialBudget *= 0.85;
-                initialApproval = 45;
-                baseDemand *= 1.05;
-                penaltyMultiplier = 1.15;
-                break;
+        if (classroomConfig) {
+            const cr = classroomConfig.customRules;
+            initialBudget = cr.budget;
+            initialApproval = cr.initialApproval;
+            penaltyMultiplier = cr.penaltyMultiplier;
+            baseDemand = cr.baseDemand;
+            taxRevenuePerTurn = cr.taxRevenuePerTurn;
+            maxTurns = cr.maxTurns;
+            if (cr.allowAdvancedTech) {
+                constructionBans = [];
+            }
+        } else {
+            switch (difficulty) {
+                case DifficultyLevel.Easy:
+                    initialBudget *= 1.25;
+                    initialApproval = 75;
+                    penaltyMultiplier = 0.7;
+                    break;
+                case DifficultyLevel.Hard:
+                    initialBudget *= 0.85;
+                    initialApproval = 45;
+                    baseDemand *= 1.05;
+                    penaltyMultiplier = 1.15;
+                    break;
+            }
         }
 
         const initialApprovalRatings: ApprovalRatings = {
@@ -829,10 +936,17 @@ const App = () => {
             environmentalist: initialApproval
         };
 
-        const shuffledPolicies = [...ALL_POLICIES].sort(() => 0.5 - Math.random());
+        const shuffledPolicies = [...ALL_POLICIES].sort(() => 0.5 - rngRef.current());
         const selectedPolicies = shuffledPolicies.slice(0, 6).map(p => p.id);
+
+        const diffObjectives = LEGISLATIVE_OBJECTIVES.filter(o => o.difficulty === difficulty);
+        const randomObjective = diffObjectives[Math.floor(rngRef.current() * diffObjectives.length)];
         
         const firstClimateEvent = selectRandomClimateEvent(startQuarter);
+
+        const policiesDisabled = classroomConfig
+            ? !classroomConfig.customRules.allowPolicies
+            : difficulty === DifficultyLevel.Easy;
 
         const initialState: GameState = {
             ...INITIAL_GAME_STATE,
@@ -841,25 +955,104 @@ const App = () => {
             approvalRatings: initialApprovalRatings,
             overallApproval: calculateOverallApproval(initialApprovalRatings),
             baseDemand: baseDemand,
-            totalDemand: baseDemand, // Recalculate based on new baseDemand for Q1
+            totalDemand: baseDemand,
+            taxRevenuePerTurn: taxRevenuePerTurn,
             difficulty: difficulty,
             penaltyMultiplier: penaltyMultiplier,
-            displayedPolicyIds: difficulty === DifficultyLevel.Easy ? [] : selectedPolicies,
+            displayedPolicyIds: policiesDisabled ? [] : selectedPolicies,
             constructionBans: constructionBans,
             currentClimateEvent: firstClimateEvent,
             startYear: startYear,
             startQuarterIndex: startQuarterIndex,
+            activeObjectiveId: randomObjective?.id,
+            classroomCode: classroomConfig?.roomCode,
+            seed: classroomConfig?.seed,
+            maxTurns: maxTurns,
+            customRules: classroomConfig?.customRules,
         };
 
         const newTotals = recalculateTotals(initialState, 0);
         const finalInitialState = { ...initialState, ...newTotals };
 
+        studentDecisionsRef.current = [];
+        setThemeDifficulty(difficulty);
         setGameState(finalInitialState);
         setGameHistory([finalInitialState]);
         setView('mandateStart');
         setTurn(0);
         setLog([{ message: `[${startQuarter} de ${startYear}] El conseller/a ${finalPlayerName} ha pres possessió del càrrec. Comença el mandat.`, turn: 0, id: `log-${Date.now()}` }]);
         hasTriggeredEventForTurn.current = false;
+
+        if (classroomConfig) {
+            syncStudentProgress(finalInitialState, 0, [finalInitialState], `S'ha unit a l'aula (${randomObjective?.title || 'Mandat iniciat'})`, 'turn');
+        }
+    };
+
+    const handleCreateTeacherRoom = (config: ClassroomConfig) => {
+        if (teacherRoomRef.current) {
+            teacherRoomRef.current.destroy();
+        }
+        setTeacherConfig(config);
+        setTeacherStudents({});
+        setTeacherRoomReady(false);
+        setTeacherRoomError(null);
+        setView('teacherDashboard');
+
+        teacherRoomRef.current = createTeacherRoom(config, {
+            onReady: () => setTeacherRoomReady(true),
+            onError: (msg) => setTeacherRoomError(msg),
+            onStudentUpdate: (update) => {
+                setTeacherStudents((prev) => ({
+                    ...prev,
+                    [update.studentId]: update,
+                }));
+            },
+            onStudentDisconnected: (studentId) => {
+                setTeacherStudents((prev) => {
+                    const existing = prev[studentId];
+                    if (!existing) return prev;
+                    return {
+                        ...prev,
+                        [studentId]: { ...existing, connected: false },
+                    };
+                });
+            },
+        });
+    };
+
+    const handleCloseTeacherRoom = () => {
+        if (teacherRoomRef.current) {
+            teacherRoomRef.current.destroy();
+            teacherRoomRef.current = null;
+        }
+        setTeacherConfig(null);
+        setTeacherStudents({});
+        setTeacherRoomReady(false);
+        setTeacherRoomError(null);
+        setView('startScreen');
+    };
+
+    const handleJoinClassroom = (playerName: string, roomCode: string) => {
+        if (studentConnRef.current) {
+            studentConnRef.current.destroy();
+        }
+        setClassroomJoinError(null);
+        setIsJoiningClassroom(true);
+
+        studentConnRef.current = connectToClassroom(roomCode, studentIdRef.current, playerName, {
+            onConfigReceived: (config) => {
+                setIsJoiningClassroom(false);
+                setIsClassroomConnected(true);
+                handleStartGame(playerName, config.baseDifficulty, config);
+            },
+            onConnectionChange: (connected) => {
+                setIsClassroomConnected(connected);
+            },
+            onError: (msg) => {
+                setIsJoiningClassroom(false);
+                setClassroomJoinError(msg);
+            },
+        });
     };
 
     const handleAcceptMandate = () => {
@@ -888,7 +1081,7 @@ const App = () => {
 
         if (activeEvent.title === "Projecte d'Ampliació de l'Aeroport del Prat" && decision.text === "Convocar un Referèndum Ciutadà") {
             const otherDecisions = activeEvent.decisions.filter(d => d.text !== "Convocar un Referèndum Ciutadà");
-            const chosenDecision = otherDecisions[Math.floor(Math.random() * otherDecisions.length)];
+            const chosenDecision = otherDecisions[Math.floor(rngRef.current() * otherDecisions.length)];
             setReferendumResult({ event: activeEvent, decision: chosenDecision });
         }
 
@@ -913,6 +1106,7 @@ const App = () => {
         
         addLog(`Decisió presa: ${decision.text}`);
         setGameState(finalNewState);
+        syncStudentProgress(finalNewState, turn, gameHistory, `Esdeveniment "${activeEvent.title}": ${decision.text}`, 'event');
         setActiveEvent(null);
         setView(referendumResult ? 'referendumResult' : 'playing');
     };
@@ -957,11 +1151,15 @@ const App = () => {
 
         const plantOptions = POWER_PLANT_CONFIG[plantType];
 
-        if (gameState.difficulty === DifficultyLevel.Hard) {
+        const allowSizeChoice = gameState.customRules
+            ? gameState.customRules.allowPlantSizeChoice
+            : (gameState.difficulty === DifficultyLevel.Hard || gameState.difficulty === DifficultyLevel.Medium);
+
+        if (allowSizeChoice) {
             setConstructionChoice({ type: plantType, options: plantOptions });
             setView('constructionChoiceScreen');
         } else {
-            // Build the standard (medium) option by default on Easy/Medium
+            // Build the standard (medium) option by default on Easy
             const standardPlantConfig = plantOptions[1] || plantOptions[0];
             handleSelectPlantToBuild(standardPlantConfig);
         }
@@ -1058,6 +1256,7 @@ const App = () => {
                 const finalState = { ...updatedState, ...recalculateTotals(updatedState, turn) };
                 
                 setGameState(finalState);
+                syncStudentProgress(finalState, turn, gameHistory, `Construcció: ${config.name} (${config.capacity} MW)`, 'build');
                 addLog(`S'ha iniciat la construcció de la central ${config.name}. Estarà llesta en ${config.buildTime} trimestres.`);
                 setConfirmation(null);
                 if (view === 'constructionChoiceScreen') {
@@ -1164,12 +1363,16 @@ const App = () => {
             });
         }
         
-        setGameState(prev => ({
-            ...prev,
-            policies: [...prev.policies.filter(p => p.policyId !== policyId), newActivePolicy],
-            currentTurnFinancialEvents: newFinancialEvents,
-            currentTurnApprovalModifiers: newApprovalModifiers
-        }));
+        setGameState(prev => {
+            const nextState = {
+                ...prev,
+                policies: [...prev.policies.filter(p => p.policyId !== policyId), newActivePolicy],
+                currentTurnFinancialEvents: newFinancialEvents,
+                currentTurnApprovalModifiers: newApprovalModifiers
+            };
+            syncStudentProgress(nextState, turn, gameHistory, `Llei proposada: ${policyInfo.title}`, 'policy');
+            return nextState;
+        });
         
         addLog(`S'ha iniciat el tràmit parlamentari per a la llei "${policyInfo.title}".`);
     };
@@ -1221,19 +1424,52 @@ const App = () => {
     const renderContent = () => {
         switch (view) {
             case 'startScreen':
-                return <StartScreen onStartGame={handleStartGame} onThemeChange={setThemeDifficulty} onShowGuide={handleShowGuide} />;
+                return (
+                    <StartScreen
+                        onStartGame={(name, diff) => handleStartGame(name, diff)}
+                        onThemeChange={setThemeDifficulty}
+                        onShowGuide={handleShowGuide}
+                        onOpenTeacherSetup={() => setView('teacherSetup')}
+                        onJoinClassroom={handleJoinClassroom}
+                        classroomJoinError={classroomJoinError}
+                        isJoiningClassroom={isJoiningClassroom}
+                    />
+                );
+            case 'teacherSetup':
+                return <TeacherSetupScreen onCreateRoom={handleCreateTeacherRoom} onBack={() => setView('startScreen')} />;
+            case 'teacherDashboard':
+                return teacherConfig ? (
+                    <TeacherDashboardScreen
+                        config={teacherConfig}
+                        students={teacherStudents}
+                        isReady={teacherRoomReady}
+                        error={teacherRoomError}
+                        onCloseRoom={handleCloseTeacherRoom}
+                    />
+                ) : null;
             case 'mandateStart':
                 return <MandateStartScreen playerName={gameState.playerName} onContinue={handleAcceptMandate} />;
             case 'playing':
                 const projectedBudget = gameState.budget + gameState.currentTurnFinancialEvents.reduce((acc, ev) => acc + ev.amount, 0);
+                const maxTurns = gameState.maxTurns || 16;
+                const allowPolicies = gameState.customRules ? gameState.customRules.allowPolicies : gameState.difficulty !== DifficultyLevel.Easy;
                 return (
                     <div className={`p-4 sm:p-6 lg:p-8 min-h-screen font-sans transition-colors duration-500 ${theme.bg}`}>
                         <div className="max-w-7xl mx-auto space-y-6">
+                            {gameState.classroomCode && (
+                                <div className="bg-indigo-600 text-white px-4 py-2 rounded-lg text-xs font-semibold flex flex-wrap items-center justify-between gap-2 shadow-sm">
+                                    <span>🎓 Mode Aula actiu · Sala: <strong className="font-mono">{gameState.classroomCode}</strong> · Llavor: <strong className="font-mono">{gameState.seed}</strong></span>
+                                    <span className="flex items-center gap-1.5">
+                                        <span className={`w-2 h-2 rounded-full ${isClassroomConnected ? 'bg-emerald-300' : 'bg-amber-300'}`} />
+                                        {isClassroomConnected ? 'Connectat amb el docent' : 'Reconnectant...'}
+                                    </span>
+                                </div>
+                            )}
                             <Header 
                                 playerName={gameState.playerName}
                                 year={currentYear}
                                 quarter={currentQuarter}
-                                mandateRemaining={16 - turn}
+                                mandateRemaining={maxTurns - turn}
                                 onAdvanceTurnClick={advanceTurn}
                                 onImportEnergy={() => {
                                     addLog("Has hagut d'importar energia per cobrir el dèficit. El cost s'aplicarà al final del trimestre.");
@@ -1265,10 +1501,10 @@ const App = () => {
                                 energyBalance={gameState.totalProduction - gameState.totalDemand}
                             />
                              <TurnNotificationPanel notifications={turnNotifications} onDismiss={(id) => setTurnNotifications(prev => prev.filter(n => n.id !== id))} />
-                            <MainTabs activeView={activeGameView} setActiveView={setActiveGameView} difficulty={gameState.difficulty} />
+                            <MainTabs activeView={activeGameView} setActiveView={setActiveGameView} difficulty={gameState.difficulty} allowPolicies={allowPolicies} />
                             
                             <div className="mt-6">
-                                {activeGameView === 'dashboard' && <Dashboard gameState={gameState} turn={turn} difficulty={gameState.difficulty} />}
+                                {activeGameView === 'dashboard' && <Dashboard gameState={gameState} turn={turn} difficulty={gameState.difficulty} initialState={gameHistory[0] || INITIAL_GAME_STATE} history={gameHistory} />}
                                 {activeGameView === 'policies' && <PoliciesOverview gameState={gameState} onEnactPolicy={handleEnactPolicy} turn={turn} onCancelPolicy={handleCancelPolicy} onRethinkPolicies={() => {}} />}
                                 {activeGameView === 'powerPlants' && <PowerPlantOverview powerPlants={gameState.powerPlants} turn={turn} gameState={gameState} onBuildPlant={handleBuildPlant} onTogglePlant={handleTogglePlant} onSetPlantOutput={handleSetPlantOutput} seasonalProductionMultipliers={quarterlyProductionMultipliers} onCancelConstruction={handleCancelConstruction} difficulty={gameState.difficulty} />}
                                 {activeGameView === 'history' && <HistoryAndAnalysis gameState={gameState} gameHistory={gameHistory} log={log} news={gameState.newsFeed} />}

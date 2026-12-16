@@ -1,20 +1,23 @@
 import React from 'react';
 import { GameState, EnergySource, DifficultyLevel } from '../types';
 import { BASE_MARKET_PRICE_PER_MW } from '../constants';
+import { getObjectiveById } from '../objectives';
 import MetricsCard from './MetricsCard';
 import EnergyMixChart from './EnergyMixChart';
 import FinancialBreakdownCard from './FinancialBreakdownCard';
 import ApprovalRatingsDashboard from './ApprovalRatingsDashboard';
 import AdvisorPanel from './AdvisorPanel';
-import { CoinIcon, HeartIcon, CloudIcon, ZapIcon, BoltIcon, ShieldCheckIcon, AlertTriangleIcon, ArrowsRightLeftIcon, TrendingUpIcon, EuroIcon, TrendingDownIcon } from './Icons';
+import { CoinIcon, HeartIcon, CloudIcon, ZapIcon, BoltIcon, ShieldCheckIcon, AlertTriangleIcon, ArrowsRightLeftIcon, TrendingUpIcon, EuroIcon, TrendingDownIcon, TrophyIcon } from './Icons';
 
 interface DashboardProps {
     gameState: GameState;
     turn: number;
     difficulty: DifficultyLevel;
+    initialState?: GameState;
+    history?: GameState[];
 }
 
-const Dashboard: React.FC<DashboardProps> = ({ gameState, turn, difficulty }) => {
+const Dashboard: React.FC<DashboardProps> = ({ gameState, turn, difficulty, initialState, history = [] }) => {
     const { budget, approvalRatings, co2Emissions, totalProduction, totalDemand, powerPlants, energyDeficit, marketPricePerMW, currentTurnFinancialEvents, recurrentUpkeep, surplusSalePriceMultiplier, importEnergyPriceMultiplier, currentTurnApprovalModifiers, taxRevenuePerTurn, upkeepModifiers } = gameState;
 
     const operationalPlants = powerPlants.filter(p => p.isActive);
@@ -98,8 +101,45 @@ const Dashboard: React.FC<DashboardProps> = ({ gameState, turn, difficulty }) =>
     };
     const sovereigntyStatus = getSovereigntyStatus(energySovereignty);
 
+    const activeObjective = getObjectiveById(gameState.activeObjectiveId);
+    const objectiveEval = activeObjective && initialState
+        ? activeObjective.evaluate(initialState, gameState, history)
+        : null;
+
     return (
         <div>
+            {activeObjective && objectiveEval && (
+                <div className={`mb-5 p-4 rounded-xl border-2 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 ${
+                    objectiveEval.completed
+                        ? 'bg-emerald-50 border-emerald-400 text-emerald-900'
+                        : 'bg-amber-50/70 border-amber-300 text-slate-800'
+                }`}>
+                    <div className="flex items-start gap-3">
+                        <div className={`p-2 rounded-lg flex-shrink-0 ${objectiveEval.completed ? 'bg-emerald-200/70 text-emerald-800' : 'bg-amber-200/70 text-amber-800'}`}>
+                            <TrophyIcon className="w-6 h-6" />
+                        </div>
+                        <div>
+                            <div className="flex items-center gap-2 flex-wrap">
+                                <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Objectiu de Legislatura</span>
+                                <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${
+                                    objectiveEval.completed ? 'bg-emerald-600 text-white' : 'bg-amber-200 text-amber-900'
+                                }`}>
+                                    {objectiveEval.completed ? 'Assolit ✓' : 'En curs'}
+                                </span>
+                                <span className="text-xs font-semibold text-teal-700">+{activeObjective.bonusScore.toFixed(1)} pts al diploma</span>
+                            </div>
+                            <h3 className="font-bold text-base mt-0.5">{activeObjective.title}</h3>
+                            <p className="text-xs text-slate-600">{activeObjective.description}</p>
+                        </div>
+                    </div>
+                    <div className="sm:text-right flex-shrink-0 bg-white/80 px-3 py-2 rounded-lg border border-slate-200">
+                        <div className="text-[11px] text-slate-500 uppercase font-semibold">Progrés actual</div>
+                        <div className={`text-sm font-mono font-bold ${objectiveEval.completed ? 'text-emerald-700' : 'text-slate-800'}`}>
+                            {objectiveEval.progressText}
+                        </div>
+                    </div>
+                </div>
+            )}
             {difficulty === DifficultyLevel.Easy && <AdvisorPanel gameState={gameState} />}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
                 <FinancialBreakdownCard

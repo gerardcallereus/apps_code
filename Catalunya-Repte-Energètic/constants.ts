@@ -423,6 +423,37 @@ export const ALL_POLICIES: Policy[] = [
         effect: (s) => ({ constructionBans: s.constructionBans.filter(b => b.source !== EnergySource.Termosolar), approvalRatings: { ...s.approvalRatings, environmentalist: s.approvalRatings.environmentalist + 4, political: s.approvalRatings.political + 2 } }),
         baseSuccessChance: 65,
         scoreImpact: 0.5,
+    },
+    {
+        id: 'plater_plan',
+        title: "Aprovació del PLATER (Pla Territorial Sectorial)",
+        category: "Infraestructura Estratègica",
+        description: "Ordena la implantació eòlica i fotovoltaica, les línies d'evacuació i l'emmagatzematge al territori, agilitzant projectes en zones de baixa sensibilitat ambiental.",
+        cost: 400,
+        implementationTime: 3,
+        pros: [
+            "Redueix permanentment un 10% el cost de construir centrals Solars i Eòliques.",
+            "Aplaudit per la ciutadania (+3%) i els ecologistes (+5%) per protegir sòls agrícoles i espais naturals."
+        ],
+        cons: [
+            "Requereix inversió inicial de 400 M€.",
+            "Algunes patronals critiquen les restriccions de zonificació (-3% Empresariat)."
+        ],
+        effect: (s) => ({
+            costModifiers: [
+                ...s.costModifiers,
+                { source: EnergySource.Solar, multiplier: 0.9, duration: 'permanent' },
+                { source: EnergySource.Wind, multiplier: 0.9, duration: 'permanent' },
+            ],
+            approvalRatings: {
+                ...s.approvalRatings,
+                citizen: s.approvalRatings.citizen + 3,
+                environmentalist: s.approvalRatings.environmentalist + 5,
+                business: s.approvalRatings.business - 3,
+            }
+        }),
+        baseSuccessChance: 75,
+        scoreImpact: 0.8,
     }
 ];
 
@@ -1344,6 +1375,129 @@ export const BOOM_DE_L_AUTOCONSUM_EVENT: GameEvent = {
     ]
 };
 
+export const CENTRES_DE_DADES_IA_EVENT: GameEvent = {
+    title: "Allau de Sol·licituds de Centres de Dades (IA)",
+    category: "Economia i Mercat",
+    description: (d) => "Diversos gegants tecnològics volen instal·lar grans centres de dades d'intel·ligència artificial a Catalunya. Aportarien inversió immediata, però dispararien el consum elèctric de la xarxa.",
+    decisions: [
+        {
+            text: "Aprovar-los sense condicions energètiques",
+            explanation: (s, d) => "**Pros:** Injecció econòmica immediata de +400 M€ i fort suport empresarial (+6%) i polític (+2%).\n**Contres:** La demanda base augmenta en +400 MW permanentment. Els ecologistes critiquen el consum desmesurat (-4%).\n**Conclusió:** Ingressos ràpids a canvi d'una pressió permanent sobre la xarxa elèctrica.",
+            effect: (s, m) => ({
+                budget: s.budget + 400,
+                baseDemand: s.baseDemand + 400,
+                approvalRatings: {
+                    ...s.approvalRatings,
+                    business: s.approvalRatings.business + (6 * (1 / m)),
+                    political: s.approvalRatings.political + (2 * (1 / m)),
+                    environmentalist: s.approvalRatings.environmentalist + (-4 * m),
+                }
+            }),
+            strategicAdvice: "Només recomanable si ja tens força excedent de generació."
+        },
+        {
+            text: "Exigir autoconsum 100% renovable propi",
+            explanation: (s, d) => "**Pros:** Ingressos de +150 M€ sense augmentar la demanda de la xarxa pública. Ben vist per empresaris (+2%) i ecologistes (+3%).\n**Contres:** Alguns inversors marxen a altres regions pel requisit.\n**Conclusió:** Un equilibri intel·ligent entre atracció tecnològica i sostenibilitat.",
+            effect: (s, m) => ({
+                budget: s.budget + 150,
+                approvalRatings: {
+                    ...s.approvalRatings,
+                    business: s.approvalRatings.business + (2 * (1 / m)),
+                    environmentalist: s.approvalRatings.environmentalist + (3 * (1 / m)),
+                }
+            }),
+            strategicAdvice: "L'opció més equilibrada per protegir la xarxa."
+        },
+        {
+            text: "Rebutjar els projectes per manca de capacitat",
+            explanation: (s, d) => "**Pros:** Aplaudit per ecologistes (+4%) i ciutadania local (+2%). No s'incrementa el consum elèctric.\n**Contres:** Rebuig del sector empresarial (-5%) per perdre inversió tecnològica.\n**Conclusió:** Prioritzes l'estabilitat de la xarxa per sobre del creixement tecnològic.",
+            effect: (s, m) => ({
+                approvalRatings: {
+                    ...s.approvalRatings,
+                    business: s.approvalRatings.business + (-5 * m),
+                    environmentalist: s.approvalRatings.environmentalist + (4 * (1 / m)),
+                    citizen: s.approvalRatings.citizen + (2 * (1 / m)),
+                }
+            }),
+            strategicAdvice: "Útil si vas molt just de potència i necessites suport verd."
+        }
+    ]
+};
+
+export const DESSALINITZADORES_SEQUERA_EVENT: GameEvent = {
+    title: "Debat sobre les Dessalinitzadores en Temps de Sequera",
+    category: "Clima i Desastres",
+    description: (d) => "La davallada de reserves als embassaments obliga a decidir si posar les plantes dessalinitzadores al 100% —un procés altament intensiu en electricitat— o aplicar restriccions d'aigua.",
+    decisions: [
+        {
+            text: "Posar les dessalinitzadores al 100% (Cost: 250 M€)",
+            explanation: (s, d) => "**Pros:** Garanteix l'aigua potable i agrada a ciutadans (+5%) i empreses (+2%).\n**Contres:** Costa 250 M€ i augmenta la demanda temporal en un +8% durant 3 trimestres. Crítiques ecologistes (-2%).\n**Conclusió:** Evites talls d'aigua a costa d'un pic de consum elèctric.",
+            effect: (s, m) => ({
+                budget: s.budget - 250,
+                temporaryDemandModifier: { multiplier: 1.08, duration: 3 },
+                approvalRatings: {
+                    ...s.approvalRatings,
+                    citizen: s.approvalRatings.citizen + (5 * (1 / m)),
+                    business: s.approvalRatings.business + (2 * (1 / m)),
+                    environmentalist: s.approvalRatings.environmentalist + (-2 * m),
+                }
+            }),
+            strategicAdvice: "Vigila el marge de producció abans d'acceptar el pic de demanda."
+        },
+        {
+            text: "Aplicar restriccions moderades i estalvi d'aigua",
+            explanation: (s, d) => "**Pros:** Estalvies diners públics, no dispares la demanda elèctrica i els ecologistes ho valoren (+3%).\n**Contres:** Malestar a la ciutadania (-3%) i als sectors econòmics (-4%).\n**Conclusió:** Una mesura impopular però prudent energèticament.",
+            effect: (s, m) => ({
+                approvalRatings: {
+                    ...s.approvalRatings,
+                    citizen: s.approvalRatings.citizen + (-3 * m),
+                    business: s.approvalRatings.business + (-4 * m),
+                    environmentalist: s.approvalRatings.environmentalist + (3 * (1 / m)),
+                }
+            }),
+            strategicAdvice: "Bona opció si ja pateixes dèficit elèctric."
+        }
+    ]
+};
+
+export const INTERCONNEXIO_FRANCA_MAT_EVENT: GameEvent = {
+    title: "Connexió Elèctrica amb França (MAT Pirinenca)",
+    category: "Política i Societat",
+    description: (d) => "Brussel·les i Madrid proposen reforçar la interconnexió d'alta tensió amb França. Milloraria molt els preus d'importació i exportació, però genera forta oposició al Pirineu i comarques afectades.",
+    decisions: [
+        {
+            text: "Aprovar la nova interconnexió (Cost: 900 M€)",
+            explanation: (s, d) => "**Pros:** Redueix el sobrecost d'importació (de ×1,5 a ×1,15) i augmenta els ingressos per exportació d'excedents (de ×0,5 a ×0,75). Suport empresarial (+5%) i polític (+3%).\n**Contres:** Cost de 900 M€ i protestes al territori (-6% Ciutadania, -4% Ecologistes).\n**Conclusió:** Inversió estratègica per integrar-se al mercat europeu.",
+            effect: (s, m) => ({
+                budget: s.budget - 900,
+                importEnergyPriceMultiplier: 1.15,
+                surplusSalePriceMultiplier: 0.75,
+                approvalRatings: {
+                    ...s.approvalRatings,
+                    business: s.approvalRatings.business + (5 * (1 / m)),
+                    political: s.approvalRatings.political + (3 * (1 / m)),
+                    citizen: s.approvalRatings.citizen + (-6 * m),
+                    environmentalist: s.approvalRatings.environmentalist + (-4 * m),
+                }
+            }),
+            strategicAdvice: "Molt rendible si preveus tenir excedents o dèficits puntuals."
+        },
+        {
+            text: "Prioritzar xarxes locals i rebutjar la MAT",
+            explanation: (s, d) => "**Pros:** Gran alleujament ciutadà (+5%) i ecologista (+4%). Sense despesa de 900 M€.\n**Contres:** L'empresariat lamenta l'aïllament elèctric (-4%).\n**Conclusió:** Protegeixes el paisatge pirinenc a canvi de dependre més de la generació pròpia.",
+            effect: (s, m) => ({
+                approvalRatings: {
+                    ...s.approvalRatings,
+                    citizen: s.approvalRatings.citizen + (5 * (1 / m)),
+                    environmentalist: s.approvalRatings.environmentalist + (4 * (1 / m)),
+                    business: s.approvalRatings.business + (-4 * m),
+                }
+            }),
+            strategicAdvice: "Ideal si ja tens bona capacitat interna i busques pau social."
+        }
+    ]
+};
+
 export const NEW_GAME_EVENTS = [
     SEQUERA_HIST_RICA_EVENT,
     VAGA_GENERAL_INDUSTRIAL_EVENT,
@@ -1363,6 +1517,9 @@ export const NEW_GAME_EVENTS = [
     SUBVENCI_PER_A_LA_BIOECONOMIA_EVENT,
     SUBVENCI_INESPERADA_DE_LA_UE_PER_A_EFICI_NCIA_EVENT,
     BOOM_DE_L_AUTOCONSUM_EVENT,
+    CENTRES_DE_DADES_IA_EVENT,
+    DESSALINITZADORES_SEQUERA_EVENT,
+    INTERCONNEXIO_FRANCA_MAT_EVENT,
 ];
 
 export const GAME_EVENTS: GameEvent[] = [

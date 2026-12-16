@@ -109,7 +109,7 @@ export interface ApprovalModifier {
     relatedPolicyId?: PolicyId;
 }
 
-export type PolicyId = 'rehabilitation' | 'carbon_tax' | 'wind_rd' | 'grid_modernization' | 'self_consumption' | 'battery_storage' | 'green_hydrogen' | 'solar_efficiency' | 'energy_education' | 'nuclear_life_extension' | 'simplify_bureaucracy' | 'green_fiscal_reform' | 'predictive_maintenance' | 'hydro_rd' | 'offshore_wind_unlock' | 'solar_thermal_unlock' | 'corporate_tax_cut' | 'windfall_tax' | 'energy_check' | 'electrification_incentives' | 'appliance_renewal' | 'eco_tourist_tax' | 'aragon_energy_pact';
+export type PolicyId = 'rehabilitation' | 'carbon_tax' | 'wind_rd' | 'grid_modernization' | 'self_consumption' | 'battery_storage' | 'green_hydrogen' | 'solar_efficiency' | 'energy_education' | 'nuclear_life_extension' | 'simplify_bureaucracy' | 'green_fiscal_reform' | 'predictive_maintenance' | 'hydro_rd' | 'offshore_wind_unlock' | 'solar_thermal_unlock' | 'corporate_tax_cut' | 'windfall_tax' | 'energy_check' | 'electrification_incentives' | 'appliance_renewal' | 'eco_tourist_tax' | 'aragon_energy_pact' | 'plater_plan';
 export type PolicyStatus = 'available' | 'enacting' | 'active' | 'rejected';
 export type PolicyCategory = "Eficiència i Demanda" | "Fiscalitat i Mercat" | "R+D i Tecnologia" | "Infraestructura Estratègica";
 
@@ -204,6 +204,80 @@ export interface GameState {
     // Dynamic start date
     startYear: number;
     startQuarterIndex: number;
+    // Legislative objective
+    activeObjectiveId?: string;
+    // Classroom mode & custom rules
+    classroomCode?: string;
+    seed?: string;
+    maxTurns?: number;
+    customRules?: CustomRules;
+}
+
+export interface CustomRules {
+    budget: number;
+    baseDemand: number;
+    initialApproval: number;
+    taxRevenuePerTurn: number;
+    penaltyMultiplier: number;
+    maxTurns: number;
+    allowPolicies: boolean;
+    allowPlantSizeChoice: boolean;
+    allowAdvancedTech: boolean;
+    breakdownChance: number; // e.g. 0.08
+}
+
+export interface ClassroomConfig {
+    roomCode: string;
+    teacherName: string;
+    seed: string;
+    baseDifficulty: DifficultyLevel;
+    customRules: CustomRules;
+    createdAt: number;
+}
+
+export interface StudentDecisionLog {
+    turn: number;
+    type: 'event' | 'build' | 'policy' | 'turn';
+    summary: string;
+    timestamp: number;
+}
+
+export interface StudentProgressUpdate {
+    studentId: string;
+    playerName: string;
+    turn: number;
+    maxTurns: number;
+    gameStatus: GameStatus;
+    budget: number;
+    overallApproval: number;
+    approvalRatings: ApprovalRatings;
+    totalProduction: number;
+    totalDemand: number;
+    energyDeficit: number;
+    co2Emissions: number;
+    activeObjectiveId?: string;
+    objectiveTitle?: string;
+    objectiveCompleted?: boolean;
+    objectiveProgress?: string;
+    activePoliciesCount: number;
+    newPlantsCount: number;
+    finalScore?: number;
+    lastActionSummary: string;
+    decisionsHistory: StudentDecisionLog[];
+    updatedAt: number;
+    connected?: boolean;
+}
+
+export interface LegislativeObjective {
+    id: string;
+    title: string;
+    description: string;
+    difficulty: DifficultyLevel;
+    bonusScore: number;
+    evaluate: (initialState: GameState, currentState: GameState, history: GameState[]) => {
+        completed: boolean;
+        progressText: string;
+    };
 }
 
 export interface Decision {

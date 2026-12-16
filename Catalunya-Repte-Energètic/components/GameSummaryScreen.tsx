@@ -3,6 +3,7 @@ import { GameStatus, GameState, EnergySource, Quarter, DifficultyLevel, Policy, 
 import { CheckCircleIcon, XCircleIcon, ZapIcon, InfoIcon, SunIcon, WindIcon, WaveIcon, DropletIcon, AtomIcon, FireIcon, LeafIcon, DownloadIcon, LoadingSpinner, AlertTriangleIcon, ThermometerSunIcon, ScaleIcon, CoinIcon, HeartIcon } from './Icons';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import { APPROVAL_LOSS_THRESHOLD, QUARTERS, ALL_POLICIES } from '../constants';
+import { getObjectiveById } from '../objectives';
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 
@@ -252,8 +253,9 @@ export const GameSummaryScreen: React.FC<GameSummaryScreenProps> = ({ status, hi
 
     const mandateDurationText = (() => {
         const turnsPlayed = finalTurn;
-        if (turnsPlayed >= 16) {
-            return "dels teus 4 anys de govern.";
+        const maxTurns = finalState.maxTurns || 16;
+        if (turnsPlayed >= maxTurns) {
+            return `dels teus ${(maxTurns / 4).toFixed(maxTurns % 4 === 0 ? 0 : 1)} anys de govern.`;
         }
         const years = Math.floor(turnsPlayed / 4);
         const quarters = turnsPlayed % 4;
@@ -317,10 +319,13 @@ export const GameSummaryScreen: React.FC<GameSummaryScreenProps> = ({ status, hi
                      <p className={`${theme.text} mt-2 text-lg`}>Aquest és el resum {mandateDurationText}</p>
                  </div>
                  
-                 <div className="bg-slate-50 p-6 rounded-lg mb-6 text-center grid grid-cols-1 md:grid-cols-3 gap-4 items-center border border-slate-200">
+                <div className="bg-slate-50 p-6 rounded-lg mb-6 text-center grid grid-cols-1 md:grid-cols-3 gap-4 items-center border border-slate-200">
                     <div>
                         <p className="text-sm text-slate-500">Conseller/a</p>
                         <p className="text-2xl font-bold text-slate-800">{finalState.playerName}</p>
+                        {finalState.classroomCode && (
+                            <p className="text-xs font-mono text-indigo-600 mt-1">Aula: {finalState.classroomCode}</p>
+                        )}
                     </div>
                     <div>
                         <p className="text-sm text-slate-500">Puntuació Final</p>
@@ -331,6 +336,30 @@ export const GameSummaryScreen: React.FC<GameSummaryScreenProps> = ({ status, hi
                         <p className="text-2xl font-bold text-slate-800">{difficultyTextMap[difficulty]}</p>
                     </div>
                 </div>
+
+                {(() => {
+                    const obj = getObjectiveById(finalState.activeObjectiveId);
+                    if (!obj) return null;
+                    const res = obj.evaluate(initialState, finalState, history);
+                    return (
+                        <div className={`mb-6 p-4 rounded-lg border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 ${
+                            res.completed ? 'bg-emerald-50 border-emerald-300' : 'bg-slate-50 border-slate-200'
+                        }`}>
+                            <div>
+                                <span className="text-xs font-bold uppercase text-slate-500">Objectiu de Legislatura: </span>
+                                <span className="font-bold text-slate-800">{obj.title}</span>
+                                <p className="text-xs text-slate-600">{obj.description}</p>
+                            </div>
+                            <div className="text-sm font-bold whitespace-nowrap">
+                                {res.completed ? (
+                                    <span className="text-emerald-700">✓ Assolit (+{obj.bonusScore.toFixed(1)} pts)</span>
+                                ) : (
+                                    <span className="text-slate-500">No assolit ({res.progressText})</span>
+                                )}
+                            </div>
+                        </div>
+                    );
+                })()}
 
                 <AnalysisReportDisplay report={analysis} />
 

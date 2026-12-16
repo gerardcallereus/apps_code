@@ -7,6 +7,7 @@ interface MainTabsProps {
     activeView: ActiveGameView;
     setActiveView: (view: ActiveGameView) => void;
     difficulty: DifficultyLevel;
+    allowPolicies?: boolean;
 }
 
 const ALL_TABS: { id: ActiveGameView, label: string }[] = [
@@ -16,10 +17,11 @@ const ALL_TABS: { id: ActiveGameView, label: string }[] = [
     { id: 'history', label: 'Historial i Anàlisi' },
 ];
 
-const MainTabs: React.FC<MainTabsProps> = ({ activeView, setActiveView, difficulty }) => {
+const MainTabs: React.FC<MainTabsProps> = ({ activeView, setActiveView, difficulty, allowPolicies }) => {
     
+    const policiesEnabled = allowPolicies !== undefined ? allowPolicies : difficulty !== DifficultyLevel.Easy;
     const visibleTabs = ALL_TABS.filter(tab => {
-        if (difficulty === DifficultyLevel.Easy && tab.id === 'policies') {
+        if (!policiesEnabled && tab.id === 'policies') {
             return false;
         }
         return true;
