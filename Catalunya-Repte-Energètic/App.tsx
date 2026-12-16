@@ -271,6 +271,17 @@ const App = () => {
     const [isJoiningClassroom, setIsJoiningClassroom] = useState(false);
     const [isClassroomConnected, setIsClassroomConnected] = useState(false);
 
+    const recordStudentDecision = useCallback((
+        currentTurn: number,
+        decisionType: StudentDecisionLog['type'],
+        summary: string
+    ) => {
+        studentDecisionsRef.current = [
+            ...studentDecisionsRef.current,
+            { turn: currentTurn, type: decisionType, summary, timestamp: Date.now() },
+        ].slice(-80);
+    }, []);
+
     const syncStudentProgress = useCallback((
         gs: GameState,
         currentTurn: number,
@@ -282,10 +293,7 @@ const App = () => {
         if (!studentConnRef.current || !gs.classroomCode) return;
 
         if (decisionType) {
-            studentDecisionsRef.current = [
-                ...studentDecisionsRef.current,
-                { turn: currentTurn, type: decisionType, summary: lastActionSummary, timestamp: Date.now() },
-            ].slice(-60);
+            recordStudentDecision(currentTurn, decisionType, lastActionSummary);
         }
 
         const initial = historyList[0] || gs;
@@ -1150,7 +1158,9 @@ const App = () => {
         
         addLog(`Decisió presa: ${decision.text}`);
         setGameState(finalNewState);
-        syncStudentProgress(finalNewState, turn, gameHistory, `Esdeveniment "${activeEvent.title}": ${decision.text}`, 'event');
+        if (finalNewState.classroomCode) {
+            recordStudentDecision(turn, 'event', `Esdeveniment "${activeEvent.title}": ${decision.text}`);
+        }
         setActiveEvent(null);
         setView(referendumResult ? 'referendumResult' : 'playing');
     };
@@ -1300,7 +1310,9 @@ const App = () => {
                 const finalState = { ...updatedState, ...recalculateTotals(updatedState, turn) };
                 
                 setGameState(finalState);
-                syncStudentProgress(finalState, turn, gameHistory, `Construcció: ${config.name} (${config.capacity} MW)`, 'build');
+                if (finalState.classroomCode) {
+                    recordStudentDecision(turn, 'build', `Construcció: ${config.name} (${config.capacity} MW)`);
+                }
                 addLog(`S'ha iniciat la construcció de la central ${config.name}. Estarà llesta en ${config.buildTime} trimestres.`);
                 setConfirmation(null);
                 if (view === 'constructionChoiceScreen') {
@@ -1414,7 +1426,9 @@ const App = () => {
                 currentTurnFinancialEvents: newFinancialEvents,
                 currentTurnApprovalModifiers: newApprovalModifiers
             };
-            syncStudentProgress(nextState, turn, gameHistory, `Llei proposada: ${policyInfo.title}`, 'policy');
+            if (nextState.classroomCode) {
+                recordStudentDecision(turn, 'policy', `Llei proposada: ${policyInfo.title}`);
+            }
             return nextState;
         });
         
