@@ -3,7 +3,7 @@ import { UsersIcon, BriefcaseIcon, ScaleIcon, GlobeAltIcon } from './components/
 import React from 'react';
 
 export const BASE_MARKET_PRICE_PER_MW = 0.13; // M€ per MW
-export const TAX_REVENUE_PER_TURN = 600; // M€ per trimestre (Augmentat de 250 per cobrir manteniment)
+export const TAX_REVENUE_PER_TURN = 800; // M€ per trimestre (equilibrat per cobrir manteniment i permetre inversió)
 export const APPROVAL_LOSS_THRESHOLD = 15; // Game is lost if approval drops below this
 export const REACTIVE_APPROVAL_THRESHOLD = 25; // Approval crisis events trigger below this
 
@@ -928,8 +928,8 @@ export const INITIAL_GAME_STATE: GameState = {
     overallApproval: 60,
     co2Emissions: 450000,
     totalProduction: 0,
-    totalDemand: 7000, // Reduced from 8500
-    baseDemand: 7000, // Reduced from 8000
+    totalDemand: 6300, // Equilibrat per començar amb un dèficit assumible (~950 MW)
+    baseDemand: 6300, // Equilibrat per començar amb un dèficit assumible (~950 MW)
     hydroModifier: 1.0,
     energyDeficit: 0,
     hasReceivedEUWarning: false,

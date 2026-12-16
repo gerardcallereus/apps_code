@@ -144,7 +144,7 @@ const StartScreen: React.FC<StartScreenProps> = ({ onStartGame, onThemeChange, o
                     </div>
                 </div>
 
-                <div className="absolute bottom-4 right-4 text-xs text-slate-400 font-mono">v2.4</div>
+                <div className="absolute bottom-4 right-4 text-xs text-slate-400 font-mono">v2.5</div>
             </div>
         </div>
     );

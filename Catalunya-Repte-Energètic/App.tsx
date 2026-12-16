@@ -315,7 +315,7 @@ const App = () => {
 
     const calculateFinalScore = useCallback((initialState: GameState, finalState: GameState, history: GameState[], status: GameStatus): number => {
         if (status === GameStatus.Lost) {
-            const budgetScore = Math.max(0, finalState.budget / initialState.budget) * 4;
+            const budgetScore = Math.max(0, Math.min(1, finalState.budget / 5000)) * 4;
             const approvalScore = (finalState.overallApproval / 100) * 6;
             let score = (budgetScore + approvalScore) / 2.5;
             return parseFloat(Math.min(4.0, score).toFixed(1));
@@ -323,12 +323,13 @@ const App = () => {
 
         let score = 0;
 
-        // 1. Energy Sovereignty (up to 2 points)
+        // 1. Energy Sovereignty (up to 2 points; 2-turn transition grace period)
         const turnsWithDeficit = history.filter(h => h.energyDeficit > 0).length;
-        const sovereigntyScore = Math.max(0, 2.0 - (turnsWithDeficit * 0.5));
+        const effectiveDeficitTurns = Math.max(0, turnsWithDeficit - 2);
+        const sovereigntyScore = Math.max(0, 2.0 - (effectiveDeficitTurns * 0.2));
         score += sovereigntyScore;
 
-        // 2. Renewable Energy Expansion (up to 2 points)
+        // 2. Renewable Energy Expansion (up to 2 points; 2000 MW target)
         const initialRenewableMW = initialState.powerPlants
             .filter(p => ![EnergySource.Fossil, EnergySource.Nuclear].includes(p.type))
             .reduce((acc, p) => acc + p.capacity, 0);
@@ -336,24 +337,24 @@ const App = () => {
             .filter(p => ![EnergySource.Fossil, EnergySource.Nuclear].includes(p.type))
             .reduce((acc, p) => acc + p.capacity, 0);
         const newRenewableMW = finalRenewableMW - initialRenewableMW;
-        const renewableScore = Math.min(2.0, (newRenewableMW / 3000) * 2.0); // 3000 MW is a strong goal
+        const renewableScore = Math.min(2.0, Math.max(0, (newRenewableMW / 2000) * 2.0));
         score += renewableScore;
 
-        // 3. Budget Management (up to 2 points)
-        if (finalState.budget > initialState.budget) {
+        // 3. Budget Management (up to 2 points; 5000 M€ healthy reserve = full score)
+        if (finalState.budget >= 5000) {
             score += 2.0;
         } else if (finalState.budget > 0) {
-            score += (finalState.budget / initialState.budget) * 2.0;
+            score += (finalState.budget / 5000) * 2.0;
         }
 
-        // 4. Public Approval (up to 2 points)
-        const approvalScore = (finalState.overallApproval / 100) * 2.0;
+        // 4. Public Approval (up to 2 points; 75% average = full score)
+        const approvalScore = Math.min(2.0, (finalState.overallApproval / 75) * 2.0);
         score += approvalScore;
 
-        // 5. CO2 Reduction (up to 1 point)
-        const co2ReductionRatio = (initialState.co2Emissions - finalState.co2Emissions) / initialState.co2Emissions;
-        if (co2ReductionRatio > 0) {
-            score += Math.min(1.0, co2ReductionRatio * 2); // 50% reduction = 1 point
+        // 5. CO2 Reduction (up to 1 point; maintaining = 0.25, -50% = 1.0)
+        const co2ReductionRatio = (initialState.co2Emissions - finalState.co2Emissions) / (initialState.co2Emissions || 1);
+        if (co2ReductionRatio >= 0) {
+            score += Math.min(1.0, 0.25 + co2ReductionRatio * 1.5);
         }
 
         // 6. Legislative Success (up to 1 point)
@@ -548,10 +549,13 @@ const App = () => {
 
         // Prepare PREDICTIVE approval modifiers for `nextTurn` and add them to the list
         if (newTotals.energyDeficit > 0) {
+            const isGracePeriod = nextTurn <= 2;
             nextTurnApprovalModifiers.push({
                 id: `app-def-${nextTurn}`,
-                description: "Penalització per Dèficit",
-                changes: { citizen: Math.round(-5 * nextTurnState.penaltyMultiplier), business: Math.round(-3 * nextTurnState.penaltyMultiplier), political: Math.round(-2 * nextTurnState.penaltyMultiplier) }
+                description: isGracePeriod ? "Dèficit Inicial en Transició" : "Penalització per Dèficit",
+                changes: isGracePeriod
+                    ? { citizen: Math.round(-2 * nextTurnState.penaltyMultiplier), business: Math.round(-1 * nextTurnState.penaltyMultiplier), political: Math.round(-1 * nextTurnState.penaltyMultiplier) }
+                    : { citizen: Math.round(-3 * nextTurnState.penaltyMultiplier), business: Math.round(-2 * nextTurnState.penaltyMultiplier), political: Math.round(-1 * nextTurnState.penaltyMultiplier) }
             });
             addLog(`PREVISIÓ: El dèficit energètic afectarà negativament l'aprovació al proper trimestre.`);
         } else {
@@ -698,8 +702,11 @@ const App = () => {
                         }
                     }
 
-                     const breakdownChance = gs.nuclearMaintenanceRisk ? 0.40 : 0.15;
-                    if (!eventToTrigger && Math.random() < breakdownChance) {
+                    const breakdownCount = gs.triggeredEventTitles.filter(t => t.startsWith('Avaria Inesperada a ')).length;
+                    const hadRecentBreakdown = gs.triggeredEventTitles.slice(-3).some(t => t.startsWith('Avaria Inesperada a '));
+                    const maxBreakdowns = gs.nuclearMaintenanceRisk ? 4 : 2;
+                    const breakdownChance = gs.nuclearMaintenanceRisk ? 0.25 : 0.08;
+                    if (!eventToTrigger && !hadRecentBreakdown && breakdownCount < maxBreakdowns && Math.random() < breakdownChance) {
                         const eligiblePlants = gs.powerPlants.filter(
                             p => p.operationalTurn <= currentTurn &&
                                  p.isActive &&
@@ -1300,6 +1307,71 @@ const App = () => {
                 return <div>Unknown view</div>;
         }
     };
+
+    useEffect(() => {
+        (window as any).__REPTE_GAME__ = {
+            getState: () => ({ gameState, turn, history: gameHistory, log, difficulty: themeDifficulty, view: activeGameView, screen: view }),
+            loadGameData: (d: any) => {
+                try {
+                    if (!d || !d.gameState) return false;
+                    setGameState(d.gameState);
+                    if (typeof d.turn === 'number') setTurn(d.turn);
+                    if (d.history && Array.isArray(d.history)) setGameHistory(d.history);
+                    if (d.log && Array.isArray(d.log)) setLog(d.log);
+                    if (d.difficulty) setThemeDifficulty(d.difficulty);
+                    if (d.view) setActiveGameView(d.view);
+                    setView(d.screen === 'mandateStart' ? 'mandateStart' : 'playing');
+                    return true;
+                } catch (err) {
+                    console.error(err);
+                    return false;
+                }
+            },
+            exportCode: () => {
+                try {
+                    const data = { gameState, turn, history: gameHistory, log, difficulty: themeDifficulty, view: activeGameView, screen: view, timestamp: Date.now() };
+                    return 'CRE-' + btoa(unescape(encodeURIComponent(JSON.stringify(data))));
+                } catch (err) {
+                    console.error(err);
+                    return null;
+                }
+            },
+            importCode: (code: string) => {
+                try {
+                    let raw = (code || '').trim();
+                    if (raw.startsWith('CRE-')) raw = raw.slice(4);
+                    const json = decodeURIComponent(escape(atob(raw)));
+                    const data = JSON.parse(json);
+                    const success = (window as any).__REPTE_GAME__.loadGameData(data);
+                    if (success) {
+                        try { localStorage.setItem('repte_energetic_save', JSON.stringify(data)); } catch (e) {}
+                    }
+                    return success;
+                } catch (err) {
+                    console.error(err);
+                    return false;
+                }
+            },
+            hasSavedGame: () => {
+                try {
+                    const s = localStorage.getItem('repte_energetic_save');
+                    return s ? JSON.parse(s) : null;
+                } catch (e) {
+                    return null;
+                }
+            },
+            loadSavedGame: () => {
+                const d = (window as any).__REPTE_GAME__.hasSavedGame();
+                if (d) return (window as any).__REPTE_GAME__.loadGameData(d);
+                return false;
+            }
+        };
+        if (view === 'playing' || view === 'mandateStart' || (activeGameView === 'dashboard' && turn > 0)) {
+            try {
+                localStorage.setItem('repte_energetic_save', JSON.stringify({ gameState, turn, history: gameHistory, log, difficulty: themeDifficulty, view: activeGameView, screen: view, timestamp: Date.now() }));
+            } catch (err) {}
+        }
+    }, [gameState, turn, gameHistory, log, themeDifficulty, activeGameView, view]);
 
     return <>{renderContent()}</>;
 };
