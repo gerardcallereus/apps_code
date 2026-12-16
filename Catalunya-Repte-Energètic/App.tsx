@@ -1431,6 +1431,12 @@ const App = () => {
                         onShowGuide={handleShowGuide}
                         onOpenTeacherSetup={() => setView('teacherSetup')}
                         onJoinClassroom={handleJoinClassroom}
+                        onResumeSavedGame={() => {
+                            const ok = (window as any).__REPTE_GAME__?.loadSavedGame?.();
+                            if (ok) {
+                                hasTriggeredEventForTurn.current = false;
+                            }
+                        }}
                         classroomJoinError={classroomJoinError}
                         isJoiningClassroom={isJoiningClassroom}
                     />

@@ -4,12 +4,20 @@ import React, { useState, useEffect } from 'react';
 import { ZapIcon, HeartIcon, CloudIcon, CoinIcon, AlertTriangleIcon, TrophyIcon, InfoIcon, EnterFullScreenIcon, ExitFullScreenIcon } from './Icons';
 import { DifficultyLevel } from '../types';
 
+interface SavedGameSummary {
+    playerName: string;
+    turn: number;
+    maxTurns: number;
+    budget: number;
+}
+
 interface StartScreenProps {
     onStartGame: (playerName: string, difficulty: DifficultyLevel) => void;
     onThemeChange: (difficulty: DifficultyLevel) => void;
     onShowGuide: () => void;
     onOpenTeacherSetup: () => void;
     onJoinClassroom: (playerName: string, roomCode: string) => void;
+    onResumeSavedGame: () => void;
     classroomJoinError?: string | null;
     isJoiningClassroom?: boolean;
 }
@@ -28,6 +36,7 @@ const StartScreen: React.FC<StartScreenProps> = ({
     onShowGuide,
     onOpenTeacherSetup,
     onJoinClassroom,
+    onResumeSavedGame,
     classroomJoinError,
     isJoiningClassroom,
 }) => {
@@ -36,6 +45,31 @@ const StartScreen: React.FC<StartScreenProps> = ({
     const [isFullscreen, setIsFullscreen] = useState(false);
     const [showJoinClassroom, setShowJoinClassroom] = useState(false);
     const [roomCodeInput, setRoomCodeInput] = useState('');
+    const [savedSummary, setSavedSummary] = useState<SavedGameSummary | null>(() => {
+        try {
+            const raw = localStorage.getItem('repte_energetic_save');
+            if (!raw) return null;
+            const parsed = JSON.parse(raw);
+            if (!parsed?.gameState) return null;
+            return {
+                playerName: parsed.gameState.playerName || 'Anònim',
+                turn: parsed.turn || 0,
+                maxTurns: parsed.gameState.maxTurns || 16,
+                budget: parsed.gameState.budget || 0,
+            };
+        } catch {
+            return null;
+        }
+    });
+
+    const handleClearSaved = () => {
+        try {
+            localStorage.removeItem('repte_energetic_save');
+        } catch {
+            // ignore
+        }
+        setSavedSummary(null);
+    };
 
     useEffect(() => {
         const handleFullscreenChange = () => {
@@ -156,6 +190,32 @@ const StartScreen: React.FC<StartScreenProps> = ({
                             Començar Mandat
                         </button>
                     </div>
+
+                    {savedSummary && (
+                        <div className="mt-5 max-w-2xl mx-auto p-3.5 bg-emerald-50 border border-emerald-200 rounded-lg flex flex-col sm:flex-row items-center justify-between gap-3 text-left">
+                            <div className="text-xs text-emerald-900">
+                                <span className="font-bold block text-sm">Partida desada automàticament</span>
+                                Conseller/a <strong>{savedSummary.playerName}</strong> · Trimestre {savedSummary.turn + 1}/{savedSummary.maxTurns} · Pressupost: <strong>{Math.round(savedSummary.budget).toLocaleString()} M€</strong>
+                            </div>
+                            <div className="flex items-center gap-2 flex-shrink-0">
+                                <button
+                                    type="button"
+                                    onClick={onResumeSavedGame}
+                                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg shadow-sm transition-colors"
+                                >
+                                    ▶️ Continuar última partida
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={handleClearSaved}
+                                    className="px-2.5 py-2 bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 text-xs font-semibold rounded-lg transition-colors"
+                                    title="Esborrar partida desada"
+                                >
+                                    ✕
+                                </button>
+                            </div>
+                        </div>
+                    )}
 
                     {/* Mode Aula (Professor i Alumnes) */}
                     <div className="mt-6 pt-5 border-t border-slate-200 max-w-2xl mx-auto">
