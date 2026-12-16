@@ -448,8 +448,9 @@ const App = () => {
         return parseFloat(Math.min(10.0, score).toFixed(1));
     }, []);
 
-    const selectRandomClimateEvent = (quarter: Quarter): ClimateEvent => {
+    const selectRandomClimateEvent = (quarter: Quarter, enabled = true): ClimateEvent => {
         const possibleEvents = SEASONAL_CLIMATE_EVENTS[quarter];
+        if (!enabled) return possibleEvents[0];
         return possibleEvents[Math.floor(rngRef.current() * possibleEvents.length)];
     };
 
@@ -517,7 +518,10 @@ const App = () => {
         const newTurnNotifications: TurnNotification[] = [];
 
         const nextEffectiveTurn = nextTurn + gameState.startQuarterIndex;
-        const newClimateEvent = selectRandomClimateEvent(QUARTERS[nextEffectiveTurn % 4]);
+        const newClimateEvent = selectRandomClimateEvent(
+            QUARTERS[nextEffectiveTurn % 4],
+            nextTurnState.customRules?.enableClimateEvents !== false
+        );
         nextTurnState.currentClimateEvent = newClimateEvent;
         addLog(`Condició climàtica: ${newClimateEvent.description}.`);
 
@@ -565,7 +569,8 @@ const App = () => {
             resolvingPolicies.forEach(p => {
                 const policyInfo = ALL_POLICIES.find(pol => pol.id === p.policyId);
                 if (policyInfo) {
-                    const successChance = Math.min(95, Math.max(10, policyInfo.baseSuccessChance + (nextTurnState.overallApproval - 55) * 0.5));
+                    const policyBonus = nextTurnState.customRules?.policySuccessBonus ?? 0;
+                    const successChance = Math.min(95, Math.max(10, policyInfo.baseSuccessChance + policyBonus + (nextTurnState.overallApproval - 55) * 0.5));
                     const isSuccess = rngRef.current() * 100 < successChance;
 
                     if (isSuccess) {
@@ -607,8 +612,10 @@ const App = () => {
         // Update Demand and Market Price for `nextTurn`
         const nextQuarter = QUARTERS[nextEffectiveTurn % 4];
         let demandModifier = 1.0;
-        if (nextQuarter === Quarter.Q2) demandModifier = 1.15; // Estiu
-        if (nextQuarter === Quarter.Q4) demandModifier = 1.10; // Hivern
+        if (nextTurnState.customRules?.enableSeasonalDemand !== false) {
+            if (nextQuarter === Quarter.Q2) demandModifier = 1.15; // Estiu
+            if (nextQuarter === Quarter.Q4) demandModifier = 1.10; // Hivern
+        }
         
         let temporaryDemandMultiplier = 1.0;
         if(nextTurnState.temporaryDemandModifier) {
@@ -655,10 +662,11 @@ const App = () => {
         
         nextTurnState.currentTurnApprovalModifiers = nextTurnApprovalModifiers;
         
+        const lossThreshold = nextTurnState.customRules?.approvalLossThreshold ?? APPROVAL_LOSS_THRESHOLD;
         if (nextTurnState.budget < 0) {
             nextTurnState.gameStatus = GameStatus.Lost;
             addLog("BANCARROTA! El govern ha intervingut. Final del mandat.");
-        } else if (nextTurnState.overallApproval < APPROVAL_LOSS_THRESHOLD) {
+        } else if (nextTurnState.overallApproval < lossThreshold) {
             nextTurnState.gameStatus = GameStatus.Lost;
             addLog("CRISI SOCIAL: L'aprovació ha caigut per sota del límit. Final del mandat.");
         }
@@ -704,20 +712,22 @@ const App = () => {
 
         let eventToTrigger: GameEvent | null = null;
 
+        const reactiveThreshold = gs.customRules?.reactiveApprovalThreshold ?? REACTIVE_APPROVAL_THRESHOLD;
+
         // --- NEW: REACTIVE CRISIS EVENTS BASED ON LOW APPROVAL ---
-        if (gs.approvalRatings.business < REACTIVE_APPROVAL_THRESHOLD && !gs.hasTriggeredBusinessCrisis) {
+        if (gs.approvalRatings.business < reactiveThreshold && !gs.hasTriggeredBusinessCrisis) {
             eventToTrigger = BUSINESS_CRISIS_EVENT;
             addLog("CRISI EMPRESARIAL: La baixa confiança del sector ha provocat una fuga de capitals!");
             setGameState(prev => ({ ...prev, hasTriggeredBusinessCrisis: true }));
-        } else if (gs.approvalRatings.environmentalist < REACTIVE_APPROVAL_THRESHOLD && !gs.hasTriggeredEnvironmentalistCrisis) {
+        } else if (gs.approvalRatings.environmentalist < reactiveThreshold && !gs.hasTriggeredEnvironmentalistCrisis) {
             eventToTrigger = ENVIRONMENTALIST_CRISIS_EVENT;
             addLog("CRISI ECOLOGISTA: Ofensiva legal massiva contra els teus projectes!");
             setGameState(prev => ({ ...prev, hasTriggeredEnvironmentalistCrisis: true }));
-        } else if (gs.approvalRatings.political < REACTIVE_APPROVAL_THRESHOLD && !gs.hasTriggeredPoliticalCrisis) {
+        } else if (gs.approvalRatings.political < reactiveThreshold && !gs.hasTriggeredPoliticalCrisis) {
             eventToTrigger = POLITICAL_CRISIS_EVENT;
             addLog("CRISI POLÍTICA: Moció de censura al Parlament!");
             setGameState(prev => ({ ...prev, hasTriggeredPoliticalCrisis: true }));
-        } else if (gs.approvalRatings.citizen < REACTIVE_APPROVAL_THRESHOLD && !gs.hasTriggeredCitizenCrisis) {
+        } else if (gs.approvalRatings.citizen < reactiveThreshold && !gs.hasTriggeredCitizenCrisis) {
             eventToTrigger = CITIZEN_CRISIS_EVENT;
             addLog("CRISI SOCIAL: Convocada una Vaga General!");
             setGameState(prev => ({ ...prev, hasTriggeredCitizenCrisis: true }));
@@ -738,7 +748,7 @@ const App = () => {
             }
         
             if (!eventToTrigger) {
-                if (currentTurn === 8) { 
+                if (currentTurn === 8 && gs.customRules?.enableAirportEvent !== false) { 
                     eventToTrigger = AIRPORT_EXPANSION_EVENT;
                     addLog(`ESDEVENIMENT CLAU: S'ha de prendre una decisió sobre l'Aeroport del Prat.`);
                 } else if (scheduled) {
@@ -757,7 +767,7 @@ const App = () => {
                     addLog("PROTESTA: Gran manifestació ciutadana pel clima a Barcelona.");
                     setGameState(prev => ({ ...prev, hasTriggeredClimateProtest: true }));
                 } else {
-                    if (!eventToTrigger) {
+                    if (!eventToTrigger && gs.customRules?.enableRandomEvents !== false) {
                         const plantTypesInPlay = [
                             ...new Set(
                                 gs.powerPlants
@@ -789,7 +799,7 @@ const App = () => {
 
                     const breakdownCount = gs.triggeredEventTitles.filter(t => t.startsWith('Avaria Inesperada a ')).length;
                     const hadRecentBreakdown = gs.triggeredEventTitles.slice(-3).some(t => t.startsWith('Avaria Inesperada a '));
-                    const maxBreakdowns = gs.nuclearMaintenanceRisk ? 4 : 2;
+                    const maxBreakdowns = gs.customRules?.maxBreakdowns ?? (gs.nuclearMaintenanceRisk ? 4 : 2);
                     const baseBreakdownChance = gs.customRules?.breakdownChance ?? 0.08;
                     const breakdownChance = gs.nuclearMaintenanceRisk ? Math.max(0.25, baseBreakdownChance * 2.5) : baseBreakdownChance;
                     if (!eventToTrigger && !hadRecentBreakdown && breakdownCount < maxBreakdowns && rngRef.current() < breakdownChance) {
@@ -819,7 +829,7 @@ const App = () => {
                         }
                     }
 
-                    if (!eventToTrigger) {
+                    if (!eventToTrigger && gs.customRules?.enableRandomEvents !== false) {
                         let availableEvents = GAME_EVENTS.filter(event =>
                             !gs.triggeredEventTitles.includes(event.title) && isEventAvailable(event, gs, currentTurn)
                         );
@@ -902,6 +912,14 @@ const App = () => {
         const startQuarterIndex = Math.floor(startDate.getMonth() / 3);
         const startQuarter = QUARTERS[startQuarterIndex];
 
+        let marketPricePerMW = INITIAL_GAME_STATE.marketPricePerMW;
+        let importEnergyPriceMultiplier = INITIAL_GAME_STATE.importEnergyPriceMultiplier;
+        let surplusSalePriceMultiplier = INITIAL_GAME_STATE.surplusSalePriceMultiplier;
+        let recurrentUpkeep = INITIAL_GAME_STATE.recurrentUpkeep;
+        let hydroModifier = INITIAL_GAME_STATE.hydroModifier;
+        let powerPlants = INITIAL_GAME_STATE.powerPlants;
+        let costModifiers = INITIAL_GAME_STATE.costModifiers;
+
         if (classroomConfig) {
             const cr = classroomConfig.customRules;
             initialBudget = cr.budget;
@@ -910,8 +928,22 @@ const App = () => {
             baseDemand = cr.baseDemand;
             taxRevenuePerTurn = cr.taxRevenuePerTurn;
             maxTurns = cr.maxTurns;
+            marketPricePerMW = cr.marketPricePerMW;
+            importEnergyPriceMultiplier = cr.importEnergyPriceMultiplier;
+            surplusSalePriceMultiplier = cr.surplusSalePriceMultiplier;
+            recurrentUpkeep = cr.recurrentUpkeep;
+            hydroModifier = cr.hydroModifier;
             if (cr.allowAdvancedTech) {
                 constructionBans = [];
+            }
+            if (cr.startWithNuclearShutdown) {
+                powerPlants = powerPlants.map(p => p.id === 1 ? { ...p, isDecommissioned: true, isActive: false } : p);
+            }
+            if (cr.renewableCostMultiplier !== 1.0) {
+                costModifiers = [
+                    { source: EnergySource.Solar, multiplier: cr.renewableCostMultiplier, duration: 'permanent' },
+                    { source: EnergySource.Wind, multiplier: cr.renewableCostMultiplier, duration: 'permanent' },
+                ];
             }
         } else {
             switch (difficulty) {
@@ -937,12 +969,17 @@ const App = () => {
         };
 
         const shuffledPolicies = [...ALL_POLICIES].sort(() => 0.5 - rngRef.current());
-        const selectedPolicies = shuffledPolicies.slice(0, 6).map(p => p.id);
+        const policiesCount = classroomConfig ? classroomConfig.customRules.displayedPoliciesCount : 6;
+        const selectedPolicies = policiesCount >= ALL_POLICIES.length ? [] : shuffledPolicies.slice(0, policiesCount).map(p => p.id);
 
         const diffObjectives = LEGISLATIVE_OBJECTIVES.filter(o => o.difficulty === difficulty);
-        const randomObjective = diffObjectives[Math.floor(rngRef.current() * diffObjectives.length)];
+        const objectivesEnabled = classroomConfig ? classroomConfig.customRules.enableObjectives : true;
+        const randomObjective = objectivesEnabled ? diffObjectives[Math.floor(rngRef.current() * diffObjectives.length)] : undefined;
         
-        const firstClimateEvent = selectRandomClimateEvent(startQuarter);
+        const firstClimateEvent = selectRandomClimateEvent(
+            startQuarter,
+            classroomConfig ? classroomConfig.customRules.enableClimateEvents : true
+        );
 
         const policiesDisabled = classroomConfig
             ? !classroomConfig.customRules.allowPolicies
@@ -957,6 +994,13 @@ const App = () => {
             baseDemand: baseDemand,
             totalDemand: baseDemand,
             taxRevenuePerTurn: taxRevenuePerTurn,
+            marketPricePerMW: marketPricePerMW,
+            importEnergyPriceMultiplier: importEnergyPriceMultiplier,
+            surplusSalePriceMultiplier: surplusSalePriceMultiplier,
+            recurrentUpkeep: recurrentUpkeep,
+            hydroModifier: hydroModifier,
+            powerPlants: powerPlants,
+            costModifiers: costModifiers,
             difficulty: difficulty,
             penaltyMultiplier: penaltyMultiplier,
             displayedPolicyIds: policiesDisabled ? [] : selectedPolicies,
@@ -1138,7 +1182,7 @@ const App = () => {
     };
 
     const handleBuildPlant = (plantType: EnergySource) => {
-        if (gameState.plantBuiltThisTurn) {
+        if (gameState.plantBuiltThisTurn && !gameState.customRules?.allowMultipleBuildsPerTurn) {
             addLog("Ja has iniciat una construcció aquest trimestre. Només se'n pot fer una per torn.");
             return;
         }
@@ -1481,7 +1525,7 @@ const App = () => {
                                     addLog("Has hagut d'importar energia per cobrir el dèficit. El cost s'aplicarà al final del trimestre.");
                                     advanceTurn();
                                 }}
-                                isAdvanceTurnDisabled={isAdvancingTurn || gameState.plantBuiltThisTurn}
+                                isAdvanceTurnDisabled={isAdvancingTurn || (gameState.plantBuiltThisTurn && !gameState.customRules?.allowMultipleBuildsPerTurn)}
                                 isAdvancingTurn={isAdvancingTurn}
                                 energyDeficit={gameState.energyDeficit}
                                 onShowGuide={handleShowGuide}

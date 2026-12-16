@@ -224,6 +224,25 @@ export interface CustomRules {
     allowPlantSizeChoice: boolean;
     allowAdvancedTech: boolean;
     breakdownChance: number; // e.g. 0.08
+    // Extended classroom options
+    marketPricePerMW: number;
+    importEnergyPriceMultiplier: number;
+    surplusSalePriceMultiplier: number;
+    recurrentUpkeep: number;
+    hydroModifier: number;
+    enableClimateEvents: boolean;
+    enableSeasonalDemand: boolean;
+    approvalLossThreshold: number;
+    reactiveApprovalThreshold: number;
+    maxBreakdowns: number;
+    enableAirportEvent: boolean;
+    enableRandomEvents: boolean;
+    allowMultipleBuildsPerTurn: boolean;
+    displayedPoliciesCount: number;
+    policySuccessBonus: number;
+    enableObjectives: boolean;
+    startWithNuclearShutdown: boolean;
+    renewableCostMultiplier: number;
 }
 
 export interface ClassroomConfig {
